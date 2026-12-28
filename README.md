@@ -67,9 +67,9 @@ Three runs of each of the five faults (15 test runs per method).
 
 All three extra correct answers came from one scenario, the missing table. The agent also took about four times as long. This is too small a test to show a general advantage.
 
-![Overall accuracy of both methods](docs/dashboard.png)
+![Overall accuracy of both methods](proofdesk/docs/dashboard.png)
 
-![Real cause compared with each method's answer](docs/confusion-matrix.png)
+![Real cause compared with each method's answer](proofdesk/docs/confusion-matrix.png)
 
 ## Where it went wrong
 
