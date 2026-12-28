@@ -9,9 +9,10 @@ SHOP = "http://localhost:8000"
 FAULTS = {
     "off": {},
     "expired_login": {"TOKEN_MINUTES": "-1"},
-    "db_down": {},  # handled below by stopping the database
+    "db_down": {},
     "wrong_payment_url": {"PAYMENT_URL": "http://payment:8001/wrong"},
     "slow_payment": {"PAYMENT_DELAY": "5"},
+    "missing_table": {},  # no check covers this: the agent should say "unknown"
 }
 
 
@@ -20,35 +21,38 @@ def compose(*args, env=None):
                    env={**os.environ, **(env or {})})
 
 
-def wait_for_shop():
+def rename(old, new):
+    compose("exec", "-T", "db", "psql", "-U", "shop", "-d", "shop",
+            "-c", f"ALTER TABLE IF EXISTS {old} RENAME TO {new}")
+
+
+def apply(name):
+    compose("up", "-d", "--wait", "db")
+    rename("orders_hidden", "orders")  # undo missing_table first
+    compose("up", "-d", env=FAULTS[name])
     for _ in range(30):
         try:
             httpx.get(f"{SHOP}/docs", timeout=2).raise_for_status()
-            time.sleep(2)  # give the payment service a moment too
-            return
+            break
         except httpx.HTTPError:
             time.sleep(1)
-    sys.exit("Shop did not start. Run: docker compose logs shop")
-
-
-def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in FAULTS:
-        sys.exit("Choose one of: " + ", ".join(FAULTS))
-    name = sys.argv[1]
-
-    compose("up", "-d", env=FAULTS[name])  # also undoes the previous fault
-    wait_for_shop()
+    else:
+        sys.exit("Shop did not start. Run: docker compose logs shop")
+    time.sleep(2)
     login = httpx.post(f"{SHOP}/login", timeout=10,
                        json={"username": "demo", "password": "demo123"})
     login.raise_for_status()
     if name == "db_down":
-        compose("stop", "db")  # stop it after login, so the order is what fails
-
+        compose("stop", "db")
+    if name == "missing_table":
+        rename("orders", "orders_hidden")
     order = httpx.post(f"{SHOP}/orders", json={"item": "book", "quantity": 1},
                        headers={"Authorization": f"Bearer {login.json()['token']}"},
                        timeout=20)
-    print(f"\nFault: {name}\nResult: {order.status_code} {order.text}")
+    print(f"Fault: {name} -> {order.status_code} {order.text}")
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) != 2 or sys.argv[1] not in FAULTS:
+        sys.exit("Choose one of: " + ", ".join(FAULTS))
+    apply(sys.argv[1])
